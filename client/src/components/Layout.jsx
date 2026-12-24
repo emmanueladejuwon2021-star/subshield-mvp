@@ -68,44 +68,48 @@ export default function Layout({ companyName, monthlyBurn, currency, user, pendi
           </div>
         </div>
       </header>
-      <div className="lg:hidden sticky top-0 z-40 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2 font-semibold">
-          <span className="h-8 w-8 rounded-lg bg-emerald-600 text-white grid place-items-center">
-            <Shield size={16} />
-          </span>
-          SubShield
+      <div className="lg:hidden sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
+        <div className="px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold">
+            <span className="h-8 w-8 rounded-lg bg-emerald-600 text-white grid place-items-center">
+              <Shield size={16} />
+            </span>
+            SubShield
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-semibold text-emerald-700">{currency}{Number(monthlyBurn || 0).toFixed(0)}/mo</span>
+            <button onClick={onLogout} aria-label="Sign out" className="text-slate-500 touch-target inline-flex items-center justify-center">
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-semibold text-emerald-700">{currency}{Number(monthlyBurn || 0).toFixed(0)}/mo</span>
-          <button onClick={onLogout} aria-label="Sign out" className="text-slate-500">
-            <LogOut size={16} />
-          </button>
-        </div>
+        <nav className="border-t border-slate-100 grid grid-cols-5">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            return (
+              <NavLink
+                key={t.to}
+                to={t.to}
+                end={t.to === "/"}
+                className={({ isActive }) =>
+                  `relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium touch-target border-b-2 transition ${
+                    isActive
+                      ? "text-emerald-700 border-emerald-600 bg-emerald-50/50"
+                      : "text-slate-500 border-transparent hover:bg-slate-50"
+                  }`
+                }
+              >
+                <Icon size={17} />
+                {t.to === "/seats" && pendingOffboarding > 0 && (
+                  <span className="absolute top-1.5 right-3 h-2 w-2 rounded-full bg-amber-500" />
+                )}
+                <span className="leading-tight text-center px-0.5">{t.label.split(" ")[0]}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
       </div>
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5">{children}</main>
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-5 z-40">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          return (
-            <NavLink
-              key={t.to}
-              to={t.to}
-              end={t.to === "/"}
-              className={({ isActive }) =>
-                `relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium touch-target ${
-                  isActive ? "text-emerald-700" : "text-slate-500"
-                }`
-              }
-            >
-              <Icon size={18} />
-              {t.to === "/seats" && pendingOffboarding > 0 && (
-                <span className="absolute top-1.5 right-4 h-2 w-2 rounded-full bg-amber-500" />
-              )}
-              <span className="leading-tight text-center px-1">{t.label.split(" ")[0]}</span>
-            </NavLink>
-          );
-        })}
-      </nav>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-16">{children}</main>
     </div>
   );
 }
