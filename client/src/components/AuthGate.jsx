@@ -26,7 +26,7 @@ export default function AuthGate({ onLogin, onRegister, error, busy }) {
           </span>
           <div>
             <h1 className="text-xl font-semibold text-slate-900">SubShield</h1>
-            <p className="text-xs text-slate-500">Team SaaS spend & offboarding control tower</p>
+            <p className="text-xs text-slate-500">Track the apps your team pays for and stop wasting money on unused seats.</p>
           </div>
         </div>
 
@@ -43,7 +43,7 @@ export default function AuthGate({ onLogin, onRegister, error, busy }) {
             onClick={() => setMode("register")}
             className={`py-2 rounded-lg transition ${mode === "register" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
           >
-            Create workspace
+            Create account
           </button>
         </div>
 
@@ -57,12 +57,12 @@ export default function AuthGate({ onLogin, onRegister, error, busy }) {
           {mode === "register" && (
             <>
               <label className="block text-sm">
-                Full name
+                Your name
                 <input
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Your name"
+                  placeholder="Your full name"
                   className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3"
                 />
               </label>
@@ -90,7 +90,7 @@ export default function AuthGate({ onLogin, onRegister, error, busy }) {
           )}
 
           <label className="block text-sm">
-            Work email
+            Email address
             <input
               type="email"
               required
@@ -108,7 +108,7 @@ export default function AuthGate({ onLogin, onRegister, error, busy }) {
               minLength={mode === "register" ? 8 : 1}
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder={mode === "register" ? "At least 8 characters" : "Enter password"}
+              placeholder={mode === "register" ? "At least 8 characters" : "Enter your password"}
               className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3"
             />
           </label>
@@ -117,7 +117,7 @@ export default function AuthGate({ onLogin, onRegister, error, busy }) {
             disabled={busy}
             className="touch-target w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2"
           >
-            {busy ? "Please wait..." : mode === "login" ? "Sign in" : "Create workspace"}
+            {busy ? "Please wait..." : mode === "login" ? "Sign in" : "Get started"}
             <ArrowRight size={16} />
           </button>
         </form>

@@ -2,12 +2,18 @@ import { NavLink } from "react-router-dom";
 import { LayoutDashboard, AppWindow, Users, CalendarClock, PieChart, Shield, LogOut } from "lucide-react";
 
 const tabs = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/software", label: "Software", icon: AppWindow },
-  { to: "/seats", label: "Seat Audit", icon: Users },
-  { to: "/renewals", label: "Renewals", icon: CalendarClock },
-  { to: "/insights", label: "Insights", icon: PieChart },
+  { to: "/", label: "Home", icon: LayoutDashboard },
+  { to: "/software", label: "Apps", icon: AppWindow },
+  { to: "/seats", label: "People & Seats", icon: Users },
+  { to: "/renewals", label: "Bills", icon: CalendarClock },
+  { to: "/insights", label: "Reports", icon: PieChart },
 ];
+
+const ROLE_LABELS = {
+  Admin: "Owner",
+  Finance: "Manager",
+  Viewer: "Read-only",
+};
 
 export default function Layout({ companyName, monthlyBurn, currency, user, pendingOffboarding = 0, onLogout, children }) {
   return (
@@ -49,7 +55,7 @@ export default function Layout({ companyName, monthlyBurn, currency, user, pendi
             {user && (
               <div className="hidden xl:flex flex-col text-right leading-tight">
                 <span className="text-xs font-medium text-slate-800">{user.name}</span>
-                <span className="text-[10px] text-slate-500">{user.role}</span>
+                <span className="text-[10px] text-slate-500">{ROLE_LABELS[user.role] || user.role}</span>
               </div>
             )}
             <button

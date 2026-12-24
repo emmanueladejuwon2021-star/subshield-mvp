@@ -35,11 +35,11 @@ export default function SeatAudit({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Seat Audit & Offboarding</h1>
-          <p className="text-sm text-slate-500 mt-1">Reclaim unused licenses and revoke departed employees in one click.</p>
+          <h1 className="text-2xl font-semibold">People & Seats</h1>
+          <p className="text-sm text-slate-500 mt-1">See who uses each paid app and turn off seats for people who no longer need them.</p>
         </div>
         <div className="bg-amber-50 text-amber-800 text-sm font-medium px-4 py-2 rounded-xl border border-amber-200">
-          Reclaimable monthly savings {money(currency, monthlySavings)}
+          Could save {money(currency, monthlySavings)} every month
         </div>
       </div>
 
@@ -47,7 +47,7 @@ export default function SeatAudit({
         <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 space-y-3">
           <div className="flex items-center gap-2 font-semibold text-amber-900">
             <ShieldAlert size={18} className="text-amber-600" />
-            Offboarding revocation checklist ({pendingTasks.length} pending)
+            Apps to turn off ({pendingTasks.length} left to do)
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {pendingTasks.map((t) => (
@@ -66,14 +66,14 @@ export default function SeatAudit({
                     onClick={() => onRevokeTask(t)}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg"
                   >
-                    <CheckCircle2 size={14} /> Revoke & log savings
+                    <CheckCircle2 size={14} /> Turn off & save money
                   </button>
                   {t.cancel_url && (
                     <a
                       href={t.cancel_url}
                       target="_blank"
                       rel="noreferrer"
-                      title="Open vendor admin page"
+                      title="Open app billing page"
                       className="p-2 text-slate-500 hover:text-slate-900 border border-slate-200 rounded-lg"
                     >
                       <ExternalLink size={14} />
@@ -88,7 +88,7 @@ export default function SeatAudit({
 
       <div className="grid lg:grid-cols-2 gap-3">
         <form className="bg-white rounded-2xl shadow-card border border-slate-100 p-4 grid sm:grid-cols-3 gap-2" onSubmit={onAddPerson}>
-          <input name="full_name" required placeholder="New team member" className="border border-slate-200 rounded-xl px-3 h-11 text-sm" />
+          <input name="full_name" required placeholder="Person's name" className="border border-slate-200 rounded-xl px-3 h-11 text-sm" />
           <select name="department" className="border border-slate-200 rounded-xl px-3 h-11 text-sm">
             <option>Engineering</option>
             <option>Design</option>
@@ -97,61 +97,62 @@ export default function SeatAudit({
             <option>Sales</option>
             <option>Finance</option>
           </select>
-          <button className="touch-target bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium">Add member</button>
+          <button className="touch-target bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium">Add person</button>
         </form>
         <form className="bg-white rounded-2xl shadow-card border border-slate-100 p-4 grid sm:grid-cols-3 gap-2" onSubmit={onAssign}>
           <select name="employee_id" required className="border border-slate-200 rounded-xl px-3 h-11 text-sm">
-            <option value="">Choose member</option>
+            <option value="">Pick a person</option>
             {employees.filter((e) => e.status === "Active").map((e) => (
               <option key={e.id} value={e.id}>{e.full_name}</option>
             ))}
           </select>
           <select name="subscription_id" required className="border border-slate-200 rounded-xl px-3 h-11 text-sm">
-            <option value="">Choose software</option>
+            <option value="">Pick an app</option>
             {subscriptions.map((s) => (
               <option key={s.id} value={s.id}>{s.name}</option>
             ))}
           </select>
-          <button className="touch-target bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium">Assign seat</button>
+          <button className="touch-target bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium">Give seat</button>
         </form>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl shadow-card border border-slate-100 p-4">
-          <h2 className="font-semibold mb-3">Team members ({employees.length})</h2>
+          <h2 className="font-semibold mb-3">Team ({employees.length})</h2>
           <ul className="divide-y divide-slate-100">
             {employees.map((e) => (
               <li key={e.id} className="py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="font-medium truncate">{e.full_name}</p>
-                  <p className="text-xs text-slate-500">{e.department} · {e.seats?.length || 0} seats</p>
+                  <p className="text-xs text-slate-500">{e.department} · {e.seats?.length || 0} app{e.seats?.length === 1 ? "" : "s"}</p>
                 </div>
                 {e.status === "Active" ? (
                   <button onClick={() => onDepart(e)} className="text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 px-3 py-2 rounded-lg shrink-0">
-                    Offboard
+                    Left team
                   </button>
                 ) : (
-                  <span className="text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded-full shrink-0">Departed</span>
+                  <span className="text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded-full shrink-0">Left</span>
                 )}
               </li>
             ))}
+            {!employees.length && <li className="py-4 text-sm text-slate-500">Add your team members above to get started.</li>}
           </ul>
         </div>
         <div className="lg:col-span-2 bg-white rounded-2xl shadow-card border border-slate-100 overflow-hidden">
           <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
-            <span className="font-semibold">Seat assignments ({filteredSeats.length})</span>
+            <span className="font-semibold">Who uses each app ({filteredSeats.length})</span>
             <div className="flex gap-2">
               <div className="relative">
                 <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Filter person or tool..."
+                  placeholder="Search person or app..."
                   className="h-9 pl-8 pr-2.5 border border-slate-200 rounded-lg text-xs"
                 />
               </div>
               <select value={dept} onChange={(e) => setDept(e.target.value)} className="h-9 px-2.5 border border-slate-200 rounded-lg text-xs">
-                {departments.map((d) => <option key={d} value={d}>{d === "All" ? "All depts" : d}</option>)}
+                {departments.map((d) => <option key={d} value={d}>{d === "All" ? "All teams" : d}</option>)}
               </select>
             </div>
           </div>
@@ -160,7 +161,7 @@ export default function SeatAudit({
               <thead className="bg-slate-50 text-slate-500 text-left">
                 <tr>
                   <th className="px-4 py-2 font-medium">Person</th>
-                  <th className="px-4 py-2 font-medium">Tool</th>
+                  <th className="px-4 py-2 font-medium">App</th>
                   <th className="px-4 py-2 font-medium">Cost/mo</th>
                   <th className="px-4 py-2 font-medium"></th>
                 </tr>
@@ -179,14 +180,14 @@ export default function SeatAudit({
                         onClick={() => onToggle(s)}
                         className={`text-xs font-medium px-3 py-1.5 rounded-lg ${Number(s.is_active) === 1 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
                       >
-                        {Number(s.is_active) === 1 ? "Active" : "Inactive"}
+                        {Number(s.is_active) === 1 ? "In use" : "Not used"}
                       </button>
                     </td>
                   </tr>
                 ))}
                 {!filteredSeats.length && (
                   <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-slate-500 text-sm">No matching seat assignments.</td>
+                    <td colSpan={4} className="px-4 py-6 text-center text-slate-500 text-sm">No seats to show yet.</td>
                   </tr>
                 )}
               </tbody>

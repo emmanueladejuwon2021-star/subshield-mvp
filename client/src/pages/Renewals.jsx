@@ -3,10 +3,10 @@ import { AlertCircle, Bell, ExternalLink, Send } from "lucide-react";
 import { money } from "../lib/money";
 
 const FILTERS = [
-  { id: "all", label: "All renewals" },
-  { id: "7", label: "≤ 7 days" },
-  { id: "14", label: "≤ 14 days" },
-  { id: "30", label: "≤ 30 days" },
+  { id: "all", label: "All bills" },
+  { id: "7", label: "Next 7 days" },
+  { id: "14", label: "Next 14 days" },
+  { id: "30", label: "Next 30 days" },
 ];
 
 export default function Renewals({ items, alerts, currency, onToggleCancel, onDispatchAlerts }) {
@@ -23,8 +23,8 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Renewal Calendar & Alerts</h1>
-          <p className="text-sm text-slate-500 mt-1">Catch renewals and notice-period cutoffs before cards get charged.</p>
+          <h1 className="text-2xl font-semibold">Upcoming Bills</h1>
+          <p className="text-sm text-slate-500 mt-1">Check bills and cancel-by dates before your card gets charged.</p>
         </div>
         <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-medium">
           {FILTERS.map((f) => (
@@ -44,12 +44,12 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
           <div>
             <h2 className="font-semibold flex items-center gap-2">
               <Bell size={16} className="text-emerald-600" />
-              Renewal Alerts Center
+              Bill Reminders
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Active windows: <span className="font-mono">{alerts?.alert_days || "30,14,7,1"}</span> days ·{" "}
-              {dueCount} alert{dueCount === 1 ? "" : "s"} due now
-              {alerts?.alert_webhook_url ? " · Webhook connected" : alerts?.alert_email ? ` · Email: ${alerts.alert_email}` : " · Configure webhook/email in Insights"}
+              Remind before bill: <span className="font-mono">{alerts?.alert_days || "30,14,7,1"}</span> days ·{" "}
+              {dueCount} reminder{dueCount === 1 ? "" : "s"} ready now
+              {alerts?.alert_webhook_url ? " · Slack/chat connected" : alerts?.alert_email ? ` · Email: ${alerts.alert_email}` : " · Add your email or chat link in Reports"}
             </p>
           </div>
           <button
@@ -57,19 +57,19 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
             disabled={!dueCount}
             className="touch-target inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-medium px-4 rounded-xl"
           >
-            <Send size={14} /> Send / log {dueCount} alert{dueCount === 1 ? "" : "s"}
+            <Send size={14} /> Send {dueCount} reminder{dueCount === 1 ? "" : "s"}
           </button>
         </div>
 
         {(alerts?.logs || []).length > 0 && (
           <div className="border-t border-slate-100 pt-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">Recent alert history</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">Past reminders sent</p>
             <ul className="divide-y divide-slate-100 text-xs">
               {alerts.logs.slice(0, 5).map((log) => (
                 <li key={log.id} className="py-1.5 flex items-center justify-between gap-2">
                   <span className="text-slate-700">{log.message}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 whitespace-nowrap">
-                    {log.channel} · {log.delivery_status}
+                    {log.delivery_status === "sent_webhook" ? "Sent" : "Saved"}
                   </span>
                 </li>
               ))}
@@ -90,7 +90,7 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
                   <h2 className="font-semibold">{s.name}</h2>
                   {urgent && (
                     <span className="text-[11px] font-semibold bg-rose-50 text-rose-700 px-2 py-0.5 rounded-full">
-                      {s.daysUntilRenewal === 0 ? "Renews today" : `In ${s.daysUntilRenewal}d`} — {money(currency, amount)}/{s.billing_cycle === "Annual" ? "yr" : "mo"}
+                      {s.daysUntilRenewal === 0 ? "Due today" : `In ${s.daysUntilRenewal}d`} — {money(currency, amount)}/{s.billing_cycle === "Annual" ? "yr" : "mo"}
                     </span>
                   )}
                   {soon && (
@@ -99,17 +99,17 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
                     </span>
                   )}
                   {Number(s.canceling) === 1 && (
-                    <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">Canceling before renewal</span>
+                    <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">Stopping before next bill</span>
                   )}
                   {s.noticeDeadlinePassed && Number(s.canceling) === 0 && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full">
-                      <AlertCircle size={12} /> Inside {s.notice_days}d notice window
+                      <AlertCircle size={12} /> Cancel soon ({s.notice_days} days warning needed)
                     </span>
                   )}
                 </div>
                 <p className="text-sm text-slate-500 mt-1">
-                  {s.category} · Next charge {s.renewal_date}
-                  {s.owner_email ? ` · Owner ${s.owner_email}` : ""}
+                  {s.category} · Next bill on {s.renewal_date}
+                  {s.owner_email ? ` · In charge: ${s.owner_email}` : ""}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -120,7 +120,7 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
                     rel="noreferrer"
                     className="touch-target inline-flex items-center gap-1 text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-50 rounded-xl px-3"
                   >
-                    Manage <ExternalLink size={13} />
+                    Open site <ExternalLink size={13} />
                   </a>
                 )}
                 <button
@@ -131,7 +131,7 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
                       : "bg-white hover:bg-rose-50 text-rose-700 border-rose-200"
                   }`}
                 >
-                  {Number(s.canceling) === 1 ? "Keep this tool" : "Cancel before renewal"}
+                  {Number(s.canceling) === 1 ? "Keep this app" : "Cancel before bill"}
                 </button>
               </div>
             </div>
@@ -139,7 +139,7 @@ export default function Renewals({ items, alerts, currency, onToggleCancel, onDi
         })}
         {!filtered.length && (
           <div className="bg-white rounded-2xl shadow-card border border-slate-100 p-8 text-center text-sm text-slate-500">
-            No renewals in this window.
+            No bills coming up in this time period.
           </div>
         )}
       </div>

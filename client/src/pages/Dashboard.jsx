@@ -9,28 +9,28 @@ export default function Dashboard({ overview, onAddSoftware, onLogDeparted, onIm
   const overBudget = budget > 0 && overview.monthlyBurnRate > budget;
 
   const cards = [
-    { label: "Monthly burn rate", value: money(overview.currency, overview.monthlyBurnRate), hint: `${overview.softwareCount || 0} active tools` },
-    { label: "Annual spending", value: money(overview.currency, overview.annualSpending), hint: "Projected 12 months" },
-    { label: "Wasted seat cost", value: money(overview.currency, overview.wastedSeatCost), hint: "Inactive or departed seats", warn: overview.wastedSeatCost > 0 },
-    { label: "Savings reclaimed", value: money(overview.currency, overview.monthlySavingsReclaimed || 0), hint: "Monthly recurring savings", good: (overview.monthlySavingsReclaimed || 0) > 0 },
+    { label: "Spent each month", value: money(overview.currency, overview.monthlyBurnRate), hint: `${overview.softwareCount || 0} paid apps` },
+    { label: "Spent each year", value: money(overview.currency, overview.annualSpending), hint: "Estimated over 12 months" },
+    { label: "Unused seats cost", value: money(overview.currency, overview.wastedSeatCost), hint: "Seats no one is using", warn: overview.wastedSeatCost > 0 },
+    { label: "Money saved", value: money(overview.currency, overview.monthlySavingsReclaimed || 0), hint: "Saved every month", good: (overview.monthlySavingsReclaimed || 0) > 0 },
   ];
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-          <p className="text-sm text-slate-500 mt-1">Software spend, seat waste, and renewal risk for {overview.companyName}.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
+          <p className="text-sm text-slate-500 mt-1">An easy look at what {overview.companyName} pays for every month.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={onAddSoftware} className="touch-target inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 rounded-xl text-sm font-medium">
-            <Plus size={16} /> Add software
+            <Plus size={16} /> Add app
           </button>
           <button onClick={onImportCsv} className="touch-target inline-flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-200 px-4 rounded-xl text-sm font-medium">
-            <Upload size={16} /> Import CSV
+            <Upload size={16} /> Import list
           </button>
           <button onClick={onLogDeparted} className="touch-target inline-flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-200 px-4 rounded-xl text-sm font-medium">
-            <UserMinus size={16} /> Offboard staff
+            <UserMinus size={16} /> Someone left
           </button>
         </div>
       </div>
@@ -41,13 +41,13 @@ export default function Dashboard({ overview, onAddSoftware, onLogDeparted, onIm
             <AlertTriangle size={20} className="text-amber-600 shrink-0" />
             <div>
               <p className="text-sm font-semibold text-amber-900">
-                {overview.pendingOffboardingCount} departed seat{overview.pendingOffboardingCount === 1 ? "" : "s"} still pending revocation
+                {overview.pendingOffboardingCount} paid seat{overview.pendingOffboardingCount === 1 ? "" : "s"} still need to be turned off
               </p>
-              <p className="text-xs text-amber-700">Open Seat Audit to revoke licenses and log monthly savings.</p>
+              <p className="text-xs text-amber-700">Go to People & Seats to remove access for staff who left and save money.</p>
             </div>
           </div>
           <span className="text-xs font-semibold text-amber-800 bg-white px-3 py-1.5 rounded-lg border border-amber-200 shrink-0">
-            Review →
+            Check list →
           </span>
         </Link>
       )}
@@ -68,7 +68,7 @@ export default function Dashboard({ overview, onAddSoftware, onLogDeparted, onIm
       {budget > 0 && (
         <div className="bg-white rounded-2xl shadow-card border border-slate-100 p-4 space-y-2">
           <div className="flex items-center justify-between text-sm">
-            <span className="font-semibold text-slate-800">Monthly budget utilization</span>
+            <span className="font-semibold text-slate-800">Monthly budget used</span>
             <span className={overBudget ? "text-rose-600 font-semibold" : "text-slate-600"}>
               {money(overview.currency, overview.monthlyBurnRate)} / {money(overview.currency, budget)} ({overview.budgetUtilization}%)
             </span>
@@ -81,7 +81,7 @@ export default function Dashboard({ overview, onAddSoftware, onLogDeparted, onIm
           </div>
           {overBudget && (
             <p className="text-xs text-rose-600">
-              Over monthly budget by {money(overview.currency, overview.monthlyBurnRate - budget)}. Review unused seats or upcoming renewals.
+              You are over budget by {money(overview.currency, overview.monthlyBurnRate - budget)} this month. Check unused seats or upcoming bills.
             </p>
           )}
         </div>
@@ -89,9 +89,9 @@ export default function Dashboard({ overview, onAddSoftware, onLogDeparted, onIm
 
       <div className="bg-white rounded-2xl shadow-card border border-slate-100 p-4">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold">Upcoming renewals (next 30 days)</h2>
+          <h2 className="font-semibold">Bills due in the next 30 days</h2>
           <Link to="/renewals" className="text-xs font-medium text-emerald-700 hover:underline">
-            View full calendar →
+            See all bills →
           </Link>
         </div>
         {overview.upcomingRenewals?.length ? (
@@ -108,18 +108,18 @@ export default function Dashboard({ overview, onAddSoftware, onLogDeparted, onIm
                   <div>
                     <p className="font-medium">{r.name}</p>
                     <p className="text-xs text-slate-500">
-                      {r.billing_cycle} · {r.category} · {money(overview.currency, r.monthlyCost)}/mo
+                      {r.billing_cycle === "Annual" ? "Yearly" : "Monthly"} · {r.category} · {money(overview.currency, r.monthlyCost)}/mo
                     </p>
                   </div>
                   <span className={`text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap ${badge}`}>
-                    {r.days === 0 ? "Renews today" : `In ${r.days} day${r.days === 1 ? "" : "s"}`}
+                    {r.days === 0 ? "Due today" : `In ${r.days} day${r.days === 1 ? "" : "s"}`}
                   </span>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className="text-sm text-slate-500">No charges due in the next 30 days.</p>
+          <p className="text-sm text-slate-500">No bills coming up in the next 30 days.</p>
         )}
       </div>
     </div>

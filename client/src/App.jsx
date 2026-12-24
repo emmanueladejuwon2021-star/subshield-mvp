@@ -173,7 +173,7 @@ export default function App() {
         notify("Changes saved");
       } else {
         await api.addSubscription(payload);
-        notify("Subscription added!");
+        notify("App added!");
       }
       setModal(null);
       setForm(emptyForm);
@@ -199,7 +199,7 @@ export default function App() {
   async function handleExportCsv() {
     try {
       await api.downloadReportCsv();
-      notify("Exported subshield-spend-report.csv");
+      notify("Report downloaded!");
     } catch (err) {
       notify(err.message, "error");
     }
@@ -210,7 +210,7 @@ export default function App() {
     setSubscriptions((list) => list.filter((s) => s.id !== item.id));
     try {
       await api.deleteSubscription(item.id);
-      notify("Software removed");
+      notify("App removed");
       await loadAll();
     } catch (err) {
       setSubscriptions(prev);
@@ -308,7 +308,7 @@ export default function App() {
     setRenewals((list) => list.map((s) => (s.id === sub.id ? { ...s, canceling: next } : s)));
     try {
       await api.updateSubscription(sub.id, { canceling: next });
-      notify(next === 1 ? "Marked canceling & logged savings" : "Tool kept active");
+      notify(next === 1 ? "Marked to cancel — savings recorded!" : "App kept active");
       await loadAll();
     } catch (err) {
       setRenewals(prev);
@@ -328,7 +328,7 @@ export default function App() {
         alert_webhook_url: String(data.get("alert_webhook_url") || ""),
         alert_days: String(data.get("alert_days") || "30,14,7,1"),
       });
-      notify("Workspace settings saved");
+      notify("Settings saved");
       await loadAll();
     } catch (err) {
       notify(err.message, "error");
@@ -472,12 +472,12 @@ export default function App() {
       </Routes>
 
       {modal === "software" && (
-        <Modal title={form.id ? "Edit software" : "Add software"} onClose={() => setModal(null)}>
+        <Modal title={form.id ? "Edit app" : "Add app"} onClose={() => setModal(null)}>
           <form onSubmit={saveSoftware} className="space-y-3">
-            <label className="block text-sm">Tool name
+            <label className="block text-sm">App name
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3" />
             </label>
-            <label className="block text-sm">Category
+            <label className="block text-sm">Group
               <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3">
                 {["Design", "Engineering", "Marketing", "Operations", "Sales", "Security", "Finance", "Other"].map((c) => (
                   <option key={c}>{c}</option>
@@ -488,49 +488,49 @@ export default function App() {
               <label className="block text-sm">Price
                 <input required type="number" min="0" step="0.01" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3" />
               </label>
-              <label className="block text-sm">Billing
+              <label className="block text-sm">How often it bills
                 <select value={form.billing_cycle} onChange={(e) => setForm({ ...form, billing_cycle: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3">
-                  <option>Monthly</option>
-                  <option>Annual</option>
+                  <option value="Monthly">Monthly</option>
+                  <option value="Annual">Yearly</option>
                 </select>
               </label>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <label className="col-span-2 block text-sm">Renewal date
+              <label className="col-span-2 block text-sm">Next bill date
                 <input required type="date" value={form.renewal_date} onChange={(e) => setForm({ ...form, renewal_date: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3" />
               </label>
-              <label className="block text-sm">Seats
+              <label className="block text-sm">Seats paid for
                 <input required type="number" min="1" value={form.total_seats} onChange={(e) => setForm({ ...form, total_seats: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3" />
               </label>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <label className="col-span-2 block text-sm">Owner email
+              <label className="col-span-2 block text-sm">Person in charge (email)
                 <input type="email" value={form.owner_email} onChange={(e) => setForm({ ...form, owner_email: e.target.value })} placeholder="owner@company.com" className="mt-1 w-full border border-slate-200 rounded-xl h-10 px-3" />
               </label>
-              <label className="block text-sm">Notice days
+              <label className="block text-sm">Cancel warning (days)
                 <input type="number" min="0" max="365" value={form.notice_days} onChange={(e) => setForm({ ...form, notice_days: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl h-10 px-3" />
               </label>
             </div>
-            <label className="block text-sm">Billing / cancellation URL
-              <input type="url" value={form.cancel_url} onChange={(e) => setForm({ ...form, cancel_url: e.target.value })} placeholder="https://vendor.com/billing" className="mt-1 w-full border border-slate-200 rounded-xl h-10 px-3" />
+            <label className="block text-sm">Website link to cancel or pay
+              <input type="url" value={form.cancel_url} onChange={(e) => setForm({ ...form, cancel_url: e.target.value })} placeholder="https://example.com/billing" className="mt-1 w-full border border-slate-200 rounded-xl h-10 px-3" />
             </label>
-            <button className="touch-target w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium">Save</button>
+            <button className="touch-target w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium">Save app</button>
           </form>
         </Modal>
       )}
 
       {modal === "csv" && (
-        <Modal title="Bulk import subscriptions (CSV)" onClose={() => setModal(null)}>
+        <Modal title="Import apps from a spreadsheet (CSV)" onClose={() => setModal(null)}>
           <form onSubmit={handleCsvImport} className="space-y-3">
             <p className="text-xs text-slate-500">
-              Paste CSV rows with header: <span className="font-mono">name,category,cost,billing_cycle,renewal_date,total_seats</span>. Duplicates are skipped automatically.
+              Paste your list below with these column names at the top: <span className="font-mono">name,category,cost,billing_cycle,renewal_date,total_seats</span>. Duplicate apps are skipped.
             </p>
             <button
               type="button"
               onClick={() => setCsvText(SAMPLE_CSV)}
               className="text-xs font-medium text-emerald-700 hover:underline"
             >
-              Load sample CSV template
+              Show an example format
             </button>
             <textarea
               required
@@ -541,17 +541,17 @@ export default function App() {
               className="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono"
             />
             <button className="touch-target w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium">
-              Import CSV
+              Import list
             </button>
           </form>
         </Modal>
       )}
 
       {modal === "depart" && (
-        <Modal title="Offboard departed staff" onClose={() => setModal(null)}>
+        <Modal title="Someone left the team" onClose={() => setModal(null)}>
           <form onSubmit={submitDeparted} className="space-y-3">
             <p className="text-sm text-slate-500">
-              Mark a team member departed to flag their paid seats and generate a revocation checklist in Seat Audit.
+              Enter their name and we'll make a checklist of every paid app they used so you can turn them off and stop paying for them.
             </p>
             <input required list="employees-list" value={departName} onChange={(e) => setDepartName(e.target.value)} placeholder="Full name" className="w-full border border-slate-200 rounded-xl h-11 px-3" />
             <datalist id="employees-list">
@@ -560,7 +560,7 @@ export default function App() {
               ))}
             </datalist>
             <button className="touch-target w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium">
-              Offboard & create checklist
+              Mark as left & make checklist
             </button>
           </form>
         </Modal>
