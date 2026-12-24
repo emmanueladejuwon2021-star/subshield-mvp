@@ -9,7 +9,7 @@ const tabs = [
   { to: "/insights", label: "Insights", icon: PieChart },
 ];
 
-export default function Layout({ companyName, monthlyBurn, currency, user, pendingOffboarding = 0, demoMode, onLogout, children }) {
+export default function Layout({ companyName, monthlyBurn, currency, user, pendingOffboarding = 0, onLogout, children }) {
   return (
     <div className="min-h-screen bg-paper pb-24 lg:pb-8">
       <header className="hidden lg:block sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
@@ -19,11 +19,6 @@ export default function Layout({ companyName, monthlyBurn, currency, user, pendi
               <Shield size={16} />
             </span>
             <span>SubShield</span>
-            {demoMode && (
-              <span className="text-[10px] font-semibold uppercase tracking-wide bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded">
-                Demo
-              </span>
-            )}
           </div>
           <div className="text-sm text-slate-500 truncate max-w-[160px]">{companyName || "My Company"}</div>
           <nav className="flex items-center gap-1 ml-2">
@@ -73,7 +68,6 @@ export default function Layout({ companyName, monthlyBurn, currency, user, pendi
             <Shield size={16} />
           </span>
           SubShield
-          {demoMode && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded">Demo</span>}
         </div>
         <div className="flex items-center gap-3">
           <span className="text-xs font-semibold text-emerald-700">{currency}{Number(monthlyBurn || 0).toFixed(0)}/mo</span>

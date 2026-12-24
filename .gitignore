@@ -9,3 +9,4 @@ dist
 .vercel
 client/dist
 api/local.db
+.netlify

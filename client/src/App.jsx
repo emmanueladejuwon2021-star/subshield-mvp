@@ -9,7 +9,7 @@ import SoftwareList from "./pages/SoftwareList.jsx";
 import SeatAudit from "./pages/SeatAudit.jsx";
 import Renewals from "./pages/Renewals.jsx";
 import Insights from "./pages/Insights.jsx";
-import { api, getToken, setToken, isDemoMode, setDemoMode } from "./lib/api.js";
+import { api, getToken, setToken } from "./lib/api.js";
 
 const emptyForm = {
   name: "",
@@ -93,7 +93,7 @@ export default function App() {
 
   useEffect(() => {
     async function boot() {
-      if (isDemoMode() || getToken()) {
+      if (getToken()) {
         try {
           const me = await api.me();
           setUser(me.user);
@@ -115,7 +115,6 @@ export default function App() {
     setAuthBusy(true);
     setAuthError("");
     try {
-      setDemoMode(false);
       const res = await api.login(creds);
       setToken(res.token);
       setUser(res.user);
@@ -130,7 +129,6 @@ export default function App() {
     setAuthBusy(true);
     setAuthError("");
     try {
-      setDemoMode(false);
       const res = await api.register(payload);
       setToken(res.token);
       setUser(res.user);
@@ -141,30 +139,8 @@ export default function App() {
     }
   }
 
-  async function handleDemo() {
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      if (isDemoMode()) {
-        const me = await api.me();
-        setUser(me.user);
-      } else {
-        const res = await api.demoLogin();
-        setToken(res.token);
-        setUser(res.user);
-      }
-    } catch {
-      setDemoMode(true);
-      const me = await api.me();
-      setUser(me.user);
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
   function handleLogout() {
     setToken("");
-    setDemoMode(false);
     setUser(null);
     setOverview(null);
   }
@@ -178,7 +154,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthGate onLogin={handleLogin} onRegister={handleRegister} onDemo={handleDemo} error={authError} busy={authBusy} />;
+    return <AuthGate onLogin={handleLogin} onRegister={handleRegister} error={authError} busy={authBusy} />;
   }
 
   const currency = settings.currency_symbol || overview?.currency || "$";
@@ -404,7 +380,6 @@ export default function App() {
       currency={currency}
       user={user}
       pendingOffboarding={overview?.pendingOffboardingCount || 0}
-      demoMode={isDemoMode()}
       onLogout={handleLogout}
     >
       <Toast toast={toast} onClose={() => setToast(null)} />

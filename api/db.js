@@ -1,12 +1,14 @@
 const { createClient } = require("@libsql/client");
-const { hashPassword } = require("./auth");
-const { seatCost } = require("./core");
 
 let client;
 let currentUrl;
 
 function getClient() {
-  const url = process.env.TURSO_DATABASE_URL || "file:api/local.db";
+  const isHosted = Boolean(process.env.NETLIFY || process.env.CONTEXT === "production");
+  const url = process.env.TURSO_DATABASE_URL || (isHosted ? "" : "file:api/local.db");
+  if (!url) {
+    throw new Error("TURSO_DATABASE_URL is required in production. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in your Netlify environment variables.");
+  }
   if (client && currentUrl === url) return client;
   const authToken = process.env.TURSO_AUTH_TOKEN;
   client = createClient(authToken ? { url, authToken } : { url });
@@ -36,6 +38,9 @@ async function migrate() {
       name TEXT NOT NULL,
       currency_symbol TEXT NOT NULL DEFAULT '$',
       monthly_budget REAL DEFAULT 0,
+      alert_email TEXT DEFAULT '',
+      alert_webhook_url TEXT DEFAULT '',
+      alert_days TEXT DEFAULT '30,14,7,1',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -56,7 +61,7 @@ async function migrate() {
   await db.execute(`
     CREATE TABLE IF NOT EXISTS subscriptions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      organization_id INTEGER NOT NULL DEFAULT 1,
+      organization_id INTEGER NOT NULL,
       name TEXT NOT NULL,
       category TEXT NOT NULL,
       cost REAL NOT NULL,
@@ -76,7 +81,7 @@ async function migrate() {
   await db.execute(`
     CREATE TABLE IF NOT EXISTS employees (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      organization_id INTEGER NOT NULL DEFAULT 1,
+      organization_id INTEGER NOT NULL,
       full_name TEXT NOT NULL,
       email TEXT DEFAULT '',
       department TEXT NOT NULL,
@@ -88,7 +93,7 @@ async function migrate() {
   await db.execute(`
     CREATE TABLE IF NOT EXISTS seat_assignments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      organization_id INTEGER NOT NULL DEFAULT 1,
+      organization_id INTEGER NOT NULL,
       subscription_id INTEGER NOT NULL,
       employee_id INTEGER NOT NULL,
       cost_per_seat REAL NOT NULL,
@@ -157,7 +162,7 @@ async function migrate() {
     )
   `);
 
-  // Safe upgrade path for pre-MVP databases
+  // Safe migrations for existing Turso databases
   await addColumnIfMissing(db, "organizations", "alert_email", "TEXT DEFAULT ''");
   await addColumnIfMissing(db, "organizations", "alert_webhook_url", "TEXT DEFAULT ''");
   await addColumnIfMissing(db, "organizations", "alert_days", "TEXT DEFAULT '30,14,7,1'");
@@ -171,112 +176,8 @@ async function migrate() {
   await addColumnIfMissing(db, "seat_assignments", "organization_id", "INTEGER NOT NULL DEFAULT 1");
 }
 
-async function seedIfEmpty() {
-  const db = getClient();
-  const orgCount = await db.execute("SELECT COUNT(*) AS n FROM organizations");
-  if (Number(orgCount.rows[0].n) > 0) return;
-
-  const orgRes = await db.execute({
-    sql: "INSERT INTO organizations (name, currency_symbol, monthly_budget) VALUES (?, ?, ?)",
-    args: ["Northstar Studio", "$", 350],
-  });
-  const orgId = Number(orgRes.lastInsertRowid);
-
-  await db.execute({
-    sql: "INSERT INTO users (organization_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)",
-    args: [orgId, "Ada Okonkwo", "demo@northstar.studio", hashPassword("subshield123"), "Admin"],
-  });
-
-  await db.execute({
-    sql: `
-      INSERT INTO subscriptions (organization_id, name, category, cost, billing_cycle, renewal_date, total_seats, canceling, owner_email, cancel_url, notice_days, notes)
-      VALUES
-        (?, 'Slack', 'Operations', 64.00, 'Monthly', date('now', '+4 days'), 8, 0, 'ada@northstar.studio', 'https://slack.com/account/settings', 0, 'Core team chat'),
-        (?, 'Figma', 'Design', 180.00, 'Annual', date('now', '+18 days'), 5, 0, 'james@northstar.studio', 'https://www.figma.com/billing', 7, 'Product design org'),
-        (?, 'Google Workspace', 'Operations', 72.00, 'Monthly', date('now', '+2 days'), 6, 0, 'ada@northstar.studio', 'https://admin.google.com', 0, 'Email & Drive'),
-        (?, 'GitHub Team', 'Engineering', 48.00, 'Monthly', date('now', '+12 days'), 12, 0, 'ada@northstar.studio', 'https://github.com/settings/billing', 0, 'Source control & CI'),
-        (?, 'HubSpot Starter', 'Marketing', 90.00, 'Monthly', date('now', '+26 days'), 3, 0, 'priya@northstar.studio', 'https://app.hubspot.com/billing', 14, 'CRM & email sequences')
-    `,
-    args: [orgId, orgId, orgId, orgId, orgId],
-  });
-
-  await db.execute({
-    sql: `
-      INSERT INTO employees (organization_id, full_name, email, department, status)
-      VALUES
-        (?, 'Ada Okonkwo', 'ada@northstar.studio', 'Engineering', 'Active'),
-        (?, 'James Mensah', 'james@northstar.studio', 'Design', 'Active'),
-        (?, 'Priya Shah', 'priya@northstar.studio', 'Marketing', 'Active'),
-        (?, 'Chinedu Bello', 'chinedu@northstar.studio', 'Operations', 'Departed')
-    `,
-    args: [orgId, orgId, orgId, orgId],
-  });
-
-  const subs = await db.execute({ sql: "SELECT id, name, cost, billing_cycle, total_seats FROM subscriptions WHERE organization_id = ?", args: [orgId] });
-  const emps = await db.execute({ sql: "SELECT id, full_name, status FROM employees WHERE organization_id = ?", args: [orgId] });
-  const subByName = Object.fromEntries(subs.rows.map((s) => [s.name, s]));
-  const empByName = Object.fromEntries(emps.rows.map((e) => [e.full_name, e]));
-
-  const assignments = [
-    ["Slack", "Ada Okonkwo", 1],
-    ["Slack", "James Mensah", 1],
-    ["Slack", "Priya Shah", 1],
-    ["Slack", "Chinedu Bello", 0],
-    ["Figma", "James Mensah", 1],
-    ["Figma", "Ada Okonkwo", 1],
-    ["Figma", "Chinedu Bello", 0],
-    ["Google Workspace", "Ada Okonkwo", 1],
-    ["Google Workspace", "James Mensah", 1],
-    ["Google Workspace", "Priya Shah", 1],
-    ["Google Workspace", "Chinedu Bello", 0],
-    ["GitHub Team", "Ada Okonkwo", 1],
-    ["GitHub Team", "James Mensah", 1],
-    ["HubSpot Starter", "Priya Shah", 1],
-  ];
-
-  for (const [tool, person, active] of assignments) {
-    const sub = subByName[tool];
-    const emp = empByName[person];
-    const perSeat = seatCost(sub);
-    await db.execute({
-      sql: "INSERT INTO seat_assignments (organization_id, subscription_id, employee_id, cost_per_seat, is_active) VALUES (?, ?, ?, ?, ?)",
-      args: [orgId, sub.id, emp.id, perSeat, active],
-    });
-    if (emp.status === "Departed" && active === 0) {
-      await db.execute({
-        sql: "INSERT INTO offboarding_tasks (organization_id, employee_id, subscription_id, monthly_amount, status) VALUES (?, ?, ?, ?, 'Pending')",
-        args: [orgId, emp.id, sub.id, perSeat],
-      });
-    }
-  }
-
-  await db.execute({
-    sql: "INSERT INTO savings_events (organization_id, event_type, label, monthly_amount) VALUES (?, 'seat_reclaimed', 'Reclaimed unused Adobe seat', 29.00)",
-    args: [orgId],
-  });
-
-  const now = new Date();
-  const demoTrend = [
-    { offset: -5, burn: 342, waste: 48, saved: 0, count: 6 },
-    { offset: -4, burn: 336, waste: 42, saved: 12, count: 6 },
-    { offset: -3, burn: 318, waste: 35, saved: 20, count: 5 },
-    { offset: -2, burn: 304, waste: 29, saved: 29, count: 5 },
-    { offset: -1, burn: 295, waste: 26, saved: 29, count: 5 },
-    { offset: 0, burn: 289, waste: 23, saved: 29, count: 5 },
-  ];
-  for (const row of demoTrend) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + row.offset, 1));
-    const ym = d.toISOString().slice(0, 7);
-    await db.execute({
-      sql: "INSERT OR IGNORE INTO spend_snapshots (organization_id, month, monthly_burn, wasted_seat_cost, savings_reclaimed, software_count) VALUES (?, ?, ?, ?, ?, ?)",
-      args: [orgId, ym, row.burn, row.waste, row.saved, row.count],
-    });
-  }
-}
-
 async function initDb() {
   await migrate();
-  await seedIfEmpty();
   return getClient();
 }
 

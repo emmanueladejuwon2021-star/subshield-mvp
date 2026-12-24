@@ -118,22 +118,6 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-app.post("/api/auth/demo", async (req, res) => {
-  try {
-    const db = getClient();
-    const userRes = await db.execute({ sql: "SELECT * FROM users WHERE email = ?", args: ["demo@northstar.studio"] });
-    const user = userRes.rows[0];
-    if (!user) {
-      return res.status(404).json({ code: "NOT_FOUND", message: "Demo workspace is not available" });
-    }
-    const orgRes = await db.execute({ sql: "SELECT * FROM organizations WHERE id = ?", args: [user.organization_id] });
-    res.json(formatAuthResponse(user, orgRes.rows[0]));
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ code: "SERVER_ERROR", message: "Unable to start demo session" });
-  }
-});
-
 app.get("/api/auth/me", requireAuth, async (req, res) => {
   try {
     const db = getClient();

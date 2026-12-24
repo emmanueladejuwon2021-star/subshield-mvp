@@ -1,41 +1,48 @@
-# SubShield MVP
+# SubShield
 
-Team software subscription, seat waste, and offboarding control tower for small and mid-size businesses.
+Team software subscription, seat waste, and offboarding control tower built with **React + Vite**, **Express**, and **Turso (libSQL)** — ready to deploy on **Netlify** with **zero mock data**.
 
-## What's New in MVP v2.0
+## Features
 
-- **Multi-tenant workspaces & Auth:** Sign up or sign in with isolated organizations (`organizations` + `users`), scrypt password hashing, HMAC-signed JWT-style tokens, and role-based access (`Admin`, `Finance`, `Viewer`).
-- **Automated Offboarding Checklist:** Marking a team member departed automatically creates revocation tasks for every assigned paid seat; revoking a seat logs recurring savings directly into the **Savings Ledger**.
-- **Bulk CSV Import & Finance Export:** Paste/import subscriptions from CSV with automatic duplicate detection and validation, or export a full spend & waste CSV report in one click.
-- **Renewal Risk & Notice Periods:** 7 / 14 / 30-day renewal filters, notice-window cutoff warnings, owner emails, and direct vendor billing/cancellation links.
-- **Budget & Department Insights:** Track monthly budget utilization, spend by category, assigned seat spend by department, and annualized reclaimed savings.
-- **Tests & CI:** Unit and API integration tests via `node --test` plus a GitHub Actions workflow (`.github/workflows/ci.yml`).
+- **Multi-tenant Auth & RBAC:** Real workspace signup & sign-in (`organizations` + `users`), `scrypt` password hashing, HMAC-signed JWT-style tokens, and `Admin` / `Finance` / `Viewer` roles.
+- **Automated Offboarding Checklist:** Marking a team member departed creates revocation tasks for every assigned paid seat; revoking a seat logs recurring savings in the **Savings Ledger**.
+- **Bulk CSV Import & Export:** Import subscriptions from CSV with duplicate detection, or export a finance CSV report in one click.
+- **Renewal Alerts Center:** 30 / 14 / 7 / 1-day configurable windows, cancellation notice-period warnings, Slack/webhook dispatch, and alert delivery history.
+- **Spend Snapshots & Trends:** Capture monthly spend/waste snapshots and track month-over-month spend delta.
 
-## Demo Account
+## Deploy on Netlify (Express + Turso DB)
 
-- **Email:** `demo@northstar.studio`
-- **Password:** `subshield123`
+1. **Create a Turso database:**
+   ```bash
+   turso db create subshield
+   turso db show subshield --url
+   turso db tokens create subshield
+   ```
+2. **Connect this GitHub repo in Netlify.** `netlify.toml` is pre-configured to:
+   - Build the frontend (`client/dist`)
+   - Bundle the Express API (`netlify/functions/api.js` via `serverless-http`)
+   - Proxy `/api/*` → `/.netlify/functions/api/api/:splat`
+   - Serve the React Router SPA fallback (`/*` → `/index.html`)
+3. **Set Environment Variables in Netlify** (Site settings → Environment variables):
+   - `TURSO_DATABASE_URL` = `libsql://your-db-name-your-org.turso.io`
+   - `TURSO_AUTH_TOKEN` = `<your-turso-token>` *(mark as secret)*
+   - `JWT_SECRET` = `<long-random-secret>` *(mark as secret)*
+4. **Deploy!** Schema tables are created automatically on the first request. Create your real workspace on the sign-in screen.
 
-Or click **Explore Demo Workspace** on the sign-in screen (also works offline / on GitHub Pages via the built-in browser store).
+> Note: No mock or seed data is inserted. Every new workspace starts clean.
 
 ## Local Development
 
 ```bash
+cp .env.example .env
 npm install
 npm --prefix client install
 npm run dev
 ```
 
-## Testing & Build
+## Tests & Build
 
 ```bash
 npm test
 npm --prefix client run build
 ```
-
-## Environment Variables
-
-- `TURSO_DATABASE_URL` — libSQL / Turso database URL (defaults to `file:api/local.db`)
-- `TURSO_AUTH_TOKEN` — optional Turso auth token
-- `JWT_SECRET` — secret used to sign auth tokens (set a strong random value in production)
-- `VITE_API_URL` — optional API base URL for the frontend client

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Shield, ArrowRight, Sparkles } from "lucide-react";
+import { Shield, ArrowRight } from "lucide-react";
 
-export default function AuthGate({ onLogin, onRegister, onDemo, error, busy }) {
+export default function AuthGate({ onLogin, onRegister, error, busy }) {
   const [mode, setMode] = useState("login");
   const [form, setForm] = useState({
     name: "",
@@ -62,7 +62,7 @@ export default function AuthGate({ onLogin, onRegister, onDemo, error, busy }) {
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Ada Okonkwo"
+                  placeholder="Your name"
                   className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3"
                 />
               </label>
@@ -73,7 +73,7 @@ export default function AuthGate({ onLogin, onRegister, onDemo, error, busy }) {
                     required
                     value={form.company_name}
                     onChange={(e) => setForm({ ...form, company_name: e.target.value })}
-                    placeholder="Acme Corp"
+                    placeholder="Your company"
                     className="mt-1 w-full border border-slate-200 rounded-xl h-11 px-3"
                   />
                 </label>
@@ -121,21 +121,6 @@ export default function AuthGate({ onLogin, onRegister, onDemo, error, busy }) {
             <ArrowRight size={16} />
           </button>
         </form>
-
-        <div className="pt-2 border-t border-slate-100 space-y-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onDemo}
-            className="touch-target w-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2"
-          >
-            <Sparkles size={16} className="text-emerald-600" />
-            Explore Demo Workspace (Northstar Studio)
-          </button>
-          <p className="text-[11px] text-center text-slate-400">
-            Demo account: <span className="font-mono">demo@northstar.studio</span> / <span className="font-mono">subshield123</span>
-          </p>
-        </div>
       </div>
     </div>
   );

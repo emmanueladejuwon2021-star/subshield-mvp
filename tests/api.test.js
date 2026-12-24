@@ -46,20 +46,15 @@ async function api(route, { method = "GET", token, body } = {}) {
   return { status: res.status, data: json, headers: res.headers };
 }
 
-test("protects private endpoints and isolates tenant workspaces", async () => {
+test("protects private endpoints, has zero mock data, and runs full workflow", async () => {
   const unauth = await api("/api/overview");
   assert.equal(unauth.status, 401);
 
-  const demo = await api("/api/auth/demo", { method: "POST" });
-  assert.equal(demo.status, 200);
-  assert.ok(demo.data.token);
+  // Confirm demo endpoint is removed (hits requireAuth)
+  const demoCheck = await api("/api/auth/demo", { method: "POST" });
+  assert.equal(demoCheck.status, 401);
 
-  const demoOverview = await api("/api/overview", { token: demo.data.token });
-  assert.equal(demoOverview.status, 200);
-  assert.equal(demoOverview.data.companyName, "Northstar Studio");
-  assert.ok(demoOverview.data.pendingOffboardingCount >= 1);
-
-  // Register a brand new isolated workspace
+  // Register a real workspace
   const reg = await api("/api/auth/register", {
     method: "POST",
     body: {
@@ -73,13 +68,16 @@ test("protects private endpoints and isolates tenant workspaces", async () => {
   assert.equal(reg.status, 201);
   const token = reg.data.token;
 
-  // Verify tenant isolation: new workspace starts empty
-  const acmeSubs = await api("/api/subscriptions", { token });
-  assert.equal(acmeSubs.status, 200);
-  assert.equal(acmeSubs.data.length, 0);
+  // Starts completely empty (no mock/seed data)
+  const overviewStart = await api("/api/overview", { token });
+  assert.equal(overviewStart.status, 200);
+  assert.equal(overviewStart.data.softwareCount, 0);
+  assert.equal(overviewStart.data.employeeCount, 0);
+  assert.equal(overviewStart.data.monthlyBurnRate, 0);
 
-  // Bulk import CSV and skip duplicate on second import
-  const csv = "name,category,cost,billing_cycle,renewal_date,total_seats\nNotion,Operations,100,Monthly,2027-02-01,10";
+  // Bulk import CSV with a renewal 3 days from now
+  const soonDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const csv = `name,category,cost,billing_cycle,renewal_date,total_seats\nNotion,Operations,100,Monthly,${soonDate},10`;
   const imp1 = await api("/api/subscriptions/import", { method: "POST", token, body: { csv } });
   assert.equal(imp1.status, 201);
   assert.equal(imp1.data.imported, 1);
@@ -121,13 +119,13 @@ test("protects private endpoints and isolates tenant workspaces", async () => {
   const insAfter = await api("/api/insights", { token });
   assert.equal(insAfter.data.spendHistory.length, 1);
 
-  // Preview and dispatch renewal alerts for demo workspace
-  const preview = await api("/api/alerts/preview", { token: demo.data.token });
+  // Preview and dispatch renewal alerts against real subscription
+  const preview = await api("/api/alerts/preview", { token });
   assert.equal(preview.status, 200);
-  assert.ok(preview.data.due.length >= 1);
-  const dispatched = await api("/api/alerts/dispatch", { method: "POST", token: demo.data.token });
+  assert.equal(preview.data.due.length, 1);
+  const dispatched = await api("/api/alerts/dispatch", { method: "POST", token });
   assert.equal(dispatched.status, 201);
-  assert.ok(dispatched.data.dispatched >= 1);
-  const previewAfter = await api("/api/alerts/preview", { token: demo.data.token });
-  assert.ok(previewAfter.data.logs.length >= 1);
+  assert.equal(dispatched.data.dispatched, 1);
+  const previewAfter = await api("/api/alerts/preview", { token });
+  assert.equal(previewAfter.data.logs.length, 1);
 });
