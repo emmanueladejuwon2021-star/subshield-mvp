@@ -127,7 +127,40 @@ async function migrate() {
     )
   `);
 
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS spend_snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL,
+      month TEXT NOT NULL,
+      monthly_burn REAL NOT NULL DEFAULT 0,
+      wasted_seat_cost REAL NOT NULL DEFAULT 0,
+      savings_reclaimed REAL NOT NULL DEFAULT 0,
+      software_count INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(organization_id, month),
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS alert_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL,
+      subscription_id INTEGER NOT NULL,
+      subscription_name TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      window_days INTEGER NOT NULL DEFAULT 7,
+      message TEXT NOT NULL,
+      delivery_status TEXT NOT NULL DEFAULT 'logged',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    )
+  `);
+
   // Safe upgrade path for pre-MVP databases
+  await addColumnIfMissing(db, "organizations", "alert_email", "TEXT DEFAULT ''");
+  await addColumnIfMissing(db, "organizations", "alert_webhook_url", "TEXT DEFAULT ''");
+  await addColumnIfMissing(db, "organizations", "alert_days", "TEXT DEFAULT '30,14,7,1'");
   await addColumnIfMissing(db, "subscriptions", "organization_id", "INTEGER NOT NULL DEFAULT 1");
   await addColumnIfMissing(db, "subscriptions", "owner_email", "TEXT DEFAULT ''");
   await addColumnIfMissing(db, "subscriptions", "cancel_url", "TEXT DEFAULT ''");
@@ -221,6 +254,24 @@ async function seedIfEmpty() {
     sql: "INSERT INTO savings_events (organization_id, event_type, label, monthly_amount) VALUES (?, 'seat_reclaimed', 'Reclaimed unused Adobe seat', 29.00)",
     args: [orgId],
   });
+
+  const now = new Date();
+  const demoTrend = [
+    { offset: -5, burn: 342, waste: 48, saved: 0, count: 6 },
+    { offset: -4, burn: 336, waste: 42, saved: 12, count: 6 },
+    { offset: -3, burn: 318, waste: 35, saved: 20, count: 5 },
+    { offset: -2, burn: 304, waste: 29, saved: 29, count: 5 },
+    { offset: -1, burn: 295, waste: 26, saved: 29, count: 5 },
+    { offset: 0, burn: 289, waste: 23, saved: 29, count: 5 },
+  ];
+  for (const row of demoTrend) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + row.offset, 1));
+    const ym = d.toISOString().slice(0, 7);
+    await db.execute({
+      sql: "INSERT OR IGNORE INTO spend_snapshots (organization_id, month, monthly_burn, wasted_seat_cost, savings_reclaimed, software_count) VALUES (?, ?, ?, ?, ?, ?)",
+      args: [orgId, ym, row.burn, row.waste, row.saved, row.count],
+    });
+  }
 }
 
 async function initDb() {

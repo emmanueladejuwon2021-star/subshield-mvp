@@ -113,4 +113,21 @@ test("protects private endpoints and isolates tenant workspaces", async () => {
   const exp = await api("/api/export/report.csv", { token });
   assert.equal(exp.status, 200);
   assert.ok(String(exp.data).includes("Notion"));
+
+  // Capture spend snapshot & verify in insights
+  const snap = await api("/api/snapshots/capture", { method: "POST", token });
+  assert.equal(snap.status, 201);
+  assert.equal(snap.data.monthly_burn, 100);
+  const insAfter = await api("/api/insights", { token });
+  assert.equal(insAfter.data.spendHistory.length, 1);
+
+  // Preview and dispatch renewal alerts for demo workspace
+  const preview = await api("/api/alerts/preview", { token: demo.data.token });
+  assert.equal(preview.status, 200);
+  assert.ok(preview.data.due.length >= 1);
+  const dispatched = await api("/api/alerts/dispatch", { method: "POST", token: demo.data.token });
+  assert.equal(dispatched.status, 201);
+  assert.ok(dispatched.data.dispatched >= 1);
+  const previewAfter = await api("/api/alerts/preview", { token: demo.data.token });
+  assert.ok(previewAfter.data.logs.length >= 1);
 });

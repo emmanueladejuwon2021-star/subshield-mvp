@@ -376,6 +376,23 @@ export const localApi = {
 
     const totalSavedMonthly = db.savings_events.reduce((sum, e) => sum + Number(e.monthly_amount || 0), 0);
     const budget = Number(db.settings.monthly_budget || 0);
+    const now = new Date();
+    const defaultHistory = [
+      { offset: -5, monthly_burn: 342, wasted_seat_cost: 48, savings_reclaimed: 0 },
+      { offset: -4, monthly_burn: 336, wasted_seat_cost: 42, savings_reclaimed: 12 },
+      { offset: -3, monthly_burn: 318, wasted_seat_cost: 35, savings_reclaimed: 20 },
+      { offset: -2, monthly_burn: 304, wasted_seat_cost: 29, savings_reclaimed: 29 },
+      { offset: -1, monthly_burn: 295, wasted_seat_cost: 26, savings_reclaimed: 29 },
+      { offset: 0, monthly_burn: Number(total.toFixed(2)), wasted_seat_cost: Number(db.seat_assignments.filter((s) => Number(s.is_active) === 0).reduce((s, r) => s + Number(r.cost_per_seat), 0).toFixed(2)), savings_reclaimed: Number(totalSavedMonthly.toFixed(2)) },
+    ].map((r) => {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + r.offset, 1));
+      return { month: d.toISOString().slice(0, 7), monthly_burn: r.monthly_burn, wasted_seat_cost: r.wasted_seat_cost, savings_reclaimed: r.savings_reclaimed };
+    });
+    const spendHistory = db.spend_snapshots?.length ? db.spend_snapshots : defaultHistory;
+    const prev = spendHistory.length >= 2 ? Number(spendHistory[spendHistory.length - 2].monthly_burn || 0) : 0;
+    const curr = spendHistory.length >= 1 ? Number(spendHistory[spendHistory.length - 1].monthly_burn || 0) : 0;
+    const momChangePct = prev > 0 ? Number((((curr - prev) / prev) * 100).toFixed(1)) : 0;
+
     return {
       total: Number(total.toFixed(2)),
       monthlyBudget: budget,
@@ -385,10 +402,18 @@ export const localApi = {
       totalSavedMonthly: Number(totalSavedMonthly.toFixed(2)),
       totalSavedAnnual: Number((totalSavedMonthly * 12).toFixed(2)),
       savingsLedger: db.savings_events.slice(0, 20),
+      spendHistory,
+      momChangePct,
     };
   },
   settings() {
-    return load().settings;
+    const s = load().settings;
+    return {
+      alert_email: "",
+      alert_webhook_url: "",
+      alert_days: "30,14,7,1",
+      ...s,
+    };
   },
   saveSettings(body) {
     const db = load();
@@ -396,9 +421,85 @@ export const localApi = {
       company_name: body.company_name || db.settings.company_name,
       currency_symbol: body.currency_symbol || db.settings.currency_symbol,
       monthly_budget: body.monthly_budget !== undefined ? Number(body.monthly_budget || 0) : db.settings.monthly_budget,
+      alert_email: body.alert_email !== undefined ? body.alert_email : (db.settings.alert_email || ""),
+      alert_webhook_url: body.alert_webhook_url !== undefined ? body.alert_webhook_url : (db.settings.alert_webhook_url || ""),
+      alert_days: body.alert_days !== undefined ? body.alert_days : (db.settings.alert_days || "30,14,7,1"),
     };
     save(db);
     return { message: "Workspace settings saved" };
+  },
+  alertsPreview() {
+    const db = load();
+    const alertDays = db.settings.alert_days || "30,14,7,1";
+    const windows = String(alertDays).split(",").map((x) => parseInt(x.trim(), 10)).filter((n) => Number.isInteger(n) && n >= 0).sort((a, b) => a - b);
+    const maxW = windows.length ? windows[windows.length - 1] : 30;
+    const due = db.subscriptions
+      .filter((s) => Number(s.canceling) !== 1)
+      .map((s) => {
+        const days = daysUntil(s.renewal_date);
+        const noticeRisk = Number(s.notice_days || 0) > 0 && days >= 0 && days < Number(s.notice_days);
+        return { s, days, noticeRisk };
+      })
+      .filter((x) => x.days >= 0 && (x.days <= maxW || x.noticeRisk))
+      .map(({ s, days, noticeRisk }) => ({
+        subscription_id: s.id,
+        subscription_name: s.name,
+        category: s.category,
+        billing_cycle: s.billing_cycle,
+        renewal_date: s.renewal_date,
+        days_until_renewal: days,
+        window_days: windows.find((w) => days <= w) ?? maxW,
+        notice_risk: noticeRisk,
+        amount_due: Number(s.cost || 0),
+        monthly_cost: Number(monthlyCost(s).toFixed(2)),
+        message: noticeRisk ? `${s.name} renews in ${days}d (inside ${s.notice_days}d notice window)` : `${s.name} renews in ${days}d (${s.billing_cycle})`,
+      }))
+      .sort((a, b) => a.days_until_renewal - b.days_until_renewal);
+    return {
+      alert_email: db.settings.alert_email || "",
+      alert_webhook_url: db.settings.alert_webhook_url || "",
+      alert_days: alertDays,
+      due,
+      logs: db.alert_logs || [],
+    };
+  },
+  dispatchAlerts() {
+    const db = load();
+    const preview = this.alertsPreview();
+    if (!preview.due.length) return { dispatched: 0, message: "No renewal alerts due in your configured windows" };
+    db.alert_logs = db.alert_logs || [];
+    const channel = preview.alert_webhook_url ? "webhook" : preview.alert_email ? "email_queued" : "in_app_log";
+    for (const a of preview.due) {
+      db.alert_logs.unshift({
+        id: db.nextId++,
+        subscription_id: a.subscription_id,
+        subscription_name: a.subscription_name,
+        channel,
+        window_days: a.window_days,
+        message: a.message,
+        delivery_status: "logged",
+        created_at: new Date().toISOString(),
+      });
+    }
+    db.alert_logs = db.alert_logs.slice(0, 20);
+    save(db);
+    return { dispatched: preview.due.length, channel, delivery_status: "logged", message: `Logged ${preview.due.length} renewal alert${preview.due.length === 1 ? "" : "s"}` };
+  },
+  captureSnapshot() {
+    const db = load();
+    const month = new Date().toISOString().slice(0, 7);
+    const burn = Number(db.subscriptions.reduce((sum, s) => sum + monthlyCost(s), 0).toFixed(2));
+    const waste = Number(db.seat_assignments.filter((s) => Number(s.is_active) === 0).reduce((sum, s) => sum + Number(s.cost_per_seat), 0).toFixed(2));
+    const saved = Number(db.savings_events.reduce((sum, e) => sum + Number(e.monthly_amount || 0), 0).toFixed(2));
+    const ins = this.insights();
+    const list = [...ins.spendHistory];
+    const idx = list.findIndex((r) => r.month === month);
+    const entry = { month, monthly_burn: burn, wasted_seat_cost: waste, savings_reclaimed: saved, software_count: db.subscriptions.length };
+    if (idx !== -1) list[idx] = entry;
+    else list.push(entry);
+    db.spend_snapshots = list;
+    save(db);
+    return { ...entry, message: `Captured snapshot for ${month}` };
   },
   team() {
     return load().team || [];

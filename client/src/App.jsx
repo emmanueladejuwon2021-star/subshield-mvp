@@ -41,8 +41,9 @@ export default function App() {
   const [offboarding, setOffboarding] = useState([]);
   const [seats, setSeats] = useState([]);
   const [renewals, setRenewals] = useState([]);
-  const [insights, setInsights] = useState({ total: 0, breakdown: [], departmentBreakdown: [], savingsLedger: [] });
-  const [settings, setSettings] = useState({ company_name: "My Company", currency_symbol: "$", monthly_budget: 0 });
+  const [alerts, setAlerts] = useState({ due: [], logs: [], alert_days: "30,14,7,1" });
+  const [insights, setInsights] = useState({ total: 0, breakdown: [], departmentBreakdown: [], savingsLedger: [], spendHistory: [], momChangePct: 0 });
+  const [settings, setSettings] = useState({ company_name: "My Company", currency_symbol: "$", monthly_budget: 0, alert_email: "", alert_webhook_url: "", alert_days: "30,14,7,1" });
   const [team, setTeam] = useState([]);
 
   const [toast, setToast] = useState(null);
@@ -58,13 +59,14 @@ export default function App() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [ov, subs, emps, off, st, ren, ins, set, tm] = await Promise.all([
+      const [ov, subs, emps, off, st, ren, al, ins, set, tm] = await Promise.all([
         api.overview(),
         api.subscriptions(),
         api.employees(),
         api.offboarding(),
         api.seats(),
         api.renewals(),
+        api.alertsPreview(),
         api.insights(),
         api.settings(),
         api.team(),
@@ -75,6 +77,7 @@ export default function App() {
       setOffboarding(off);
       setSeats(st);
       setRenewals(ren);
+      setAlerts(al);
       setInsights(ins);
       setSettings(set);
       setTeam(tm);
@@ -345,8 +348,31 @@ export default function App() {
         company_name: data.get("company_name"),
         currency_symbol: data.get("currency_symbol"),
         monthly_budget: Number(data.get("monthly_budget") || 0),
+        alert_email: String(data.get("alert_email") || ""),
+        alert_webhook_url: String(data.get("alert_webhook_url") || ""),
+        alert_days: String(data.get("alert_days") || "30,14,7,1"),
       });
       notify("Workspace settings saved");
+      await loadAll();
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
+
+  async function dispatchAlerts() {
+    try {
+      const res = await api.dispatchAlerts();
+      notify(res.message);
+      await loadAll();
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
+
+  async function captureSnapshot() {
+    try {
+      const res = await api.captureSnapshot();
+      notify(res.message);
       await loadAll();
     } catch (err) {
       notify(err.message, "error");
@@ -440,7 +466,18 @@ export default function App() {
             />
           }
         />
-        <Route path="/renewals" element={<Renewals items={renewals} currency={currency} onToggleCancel={toggleCancel} />} />
+        <Route
+          path="/renewals"
+          element={
+            <Renewals
+              items={renewals}
+              alerts={alerts}
+              currency={currency}
+              onToggleCancel={toggleCancel}
+              onDispatchAlerts={dispatchAlerts}
+            />
+          }
+        />
         <Route
           path="/insights"
           element={
@@ -453,6 +490,7 @@ export default function App() {
               onSaveSettings={saveSettings}
               onInvite={inviteTeammate}
               onExportCsv={handleExportCsv}
+              onCaptureSnapshot={captureSnapshot}
             />
           }
         />

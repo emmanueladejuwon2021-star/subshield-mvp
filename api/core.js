@@ -138,6 +138,60 @@ function toCsv(headers, rows) {
   return [headerLine, ...dataLines].join("\n");
 }
 
+function parseAlertDays(input) {
+  const raw = String(input || "30,14,7,1")
+    .split(",")
+    .map((x) => parseInt(x.trim(), 10))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 365);
+  return [...new Set(raw)].sort((a, b) => b - a);
+}
+
+function computeDueAlerts(subscriptions, alertDaysInput = "30,14,7,1", nowDate = new Date()) {
+  const windows = parseAlertDays(alertDaysInput);
+  const maxWindow = windows.length ? windows[0] : 30;
+  const alerts = [];
+
+  for (const s of subscriptions) {
+    if (Number(s.canceling) === 1) continue;
+    const days = daysUntil(s.renewal_date, nowDate);
+    if (Number.isNaN(days) || days < 0) continue;
+
+    const noticeDays = Number(s.notice_days || 0);
+    const noticeRisk = noticeDays > 0 && days < noticeDays;
+
+    if (days <= maxWindow || noticeRisk) {
+      const matchedWindow = [...windows].sort((a, b) => a - b).find((w) => days <= w) ?? maxWindow;
+      alerts.push({
+        subscription_id: Number(s.id),
+        subscription_name: s.name,
+        category: s.category,
+        billing_cycle: s.billing_cycle,
+        renewal_date: s.renewal_date,
+        days_until_renewal: days,
+        window_days: matchedWindow,
+        notice_risk: noticeRisk,
+        amount_due: Number(s.cost || 0),
+        monthly_cost: Number(monthlyCost(s).toFixed(2)),
+        owner_email: s.owner_email || "",
+        message: noticeRisk
+          ? `${s.name} renews in ${days}d (inside ${noticeDays}d notice window)`
+          : `${s.name} renews in ${days}d (${s.billing_cycle})`,
+      });
+    }
+  }
+
+  return alerts.sort((a, b) => a.days_until_renewal - b.days_until_renewal);
+}
+
+function computeMomChange(snapshots) {
+  if (!Array.isArray(snapshots) || snapshots.length < 2) return 0;
+  const sorted = [...snapshots].sort((a, b) => String(a.month).localeCompare(String(b.month)));
+  const prev = Number(sorted[sorted.length - 2].monthly_burn || 0);
+  const curr = Number(sorted[sorted.length - 1].monthly_burn || 0);
+  if (prev <= 0) return 0;
+  return Number((((curr - prev) / prev) * 100).toFixed(1));
+}
+
 module.exports = {
   VALID_BILLING,
   VALID_CATEGORIES,
@@ -149,4 +203,7 @@ module.exports = {
   parseCsvLine,
   parseSubscriptionsCsv,
   toCsv,
+  parseAlertDays,
+  computeDueAlerts,
+  computeMomChange,
 };

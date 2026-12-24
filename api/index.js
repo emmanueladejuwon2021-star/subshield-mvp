@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const { getClient, initDb } = require("./db");
 const { hashPassword, verifyPassword, signToken, requireAuth, requireRole } = require("./auth");
-const { monthlyCost, seatCost, daysUntil, renewalUrgency, parseSubscriptionsCsv, toCsv } = require("./core");
+const { monthlyCost, seatCost, daysUntil, renewalUrgency, parseSubscriptionsCsv, toCsv, parseAlertDays, computeDueAlerts, computeMomChange } = require("./core");
 const { validateSubscription, validateEmployee, validateRegister, validateInvite } = require("./validate");
 
 const app = express();
@@ -665,6 +665,9 @@ app.get("/api/settings", async (req, res) => {
       company_name: org?.name || "My Company",
       currency_symbol: org?.currency_symbol || "$",
       monthly_budget: Number(org?.monthly_budget || 0),
+      alert_email: org?.alert_email || "",
+      alert_webhook_url: org?.alert_webhook_url || "",
+      alert_days: org?.alert_days || "30,14,7,1",
     });
   } catch (err) {
     console.error(err);
@@ -678,20 +681,147 @@ app.put("/api/settings", requireRole("Admin"), async (req, res) => {
     const company_name = req.body?.company_name ? String(req.body.company_name).trim().slice(0, 120) : null;
     const currency_symbol = req.body?.currency_symbol ? String(req.body.currency_symbol).trim().slice(0, 4) : null;
     const monthly_budget = req.body?.monthly_budget !== undefined && req.body?.monthly_budget !== "" ? Math.max(0, Number(req.body.monthly_budget)) : null;
+    const alert_email = req.body?.alert_email !== undefined ? String(req.body.alert_email || "").trim().slice(0, 160) : null;
+    const alert_webhook_url = req.body?.alert_webhook_url !== undefined ? String(req.body.alert_webhook_url || "").trim().slice(0, 300) : null;
+    const alert_days = req.body?.alert_days !== undefined ? parseAlertDays(req.body.alert_days).join(",") || "30,14,7,1" : null;
+
+    if (alert_webhook_url && !/^https?:\/\//i.test(alert_webhook_url)) {
+      return res.status(400).json({ code: "VALIDATION_ERROR", message: "Webhook URL must start with http:// or https://" });
+    }
 
     const db = getClient();
     await db.execute({
       sql: `UPDATE organizations
             SET name = COALESCE(?, name),
                 currency_symbol = COALESCE(?, currency_symbol),
-                monthly_budget = COALESCE(?, monthly_budget)
+                monthly_budget = COALESCE(?, monthly_budget),
+                alert_email = COALESCE(?, alert_email),
+                alert_webhook_url = COALESCE(?, alert_webhook_url),
+                alert_days = COALESCE(?, alert_days)
             WHERE id = ?`,
-      args: [company_name, currency_symbol, Number.isFinite(monthly_budget) ? monthly_budget : null, orgId],
+      args: [
+        company_name,
+        currency_symbol,
+        Number.isFinite(monthly_budget) ? monthly_budget : null,
+        alert_email,
+        alert_webhook_url,
+        alert_days,
+        orgId,
+      ],
     });
     res.json({ message: "Workspace settings saved" });
   } catch (err) {
     console.error(err);
     res.status(500).json({ code: "SERVER_ERROR", message: "Something went wrong. Changes were not saved." });
+  }
+});
+
+app.get("/api/alerts/preview", async (req, res) => {
+  try {
+    const orgId = req.user.organization_id;
+    const db = getClient();
+    const [orgRes, subs, logs] = await Promise.all([
+      db.execute({ sql: "SELECT alert_email, alert_webhook_url, alert_days FROM organizations WHERE id = ?", args: [orgId] }),
+      db.execute({ sql: "SELECT * FROM subscriptions WHERE organization_id = ?", args: [orgId] }),
+      db.execute({ sql: "SELECT * FROM alert_logs WHERE organization_id = ? ORDER BY created_at DESC, id DESC LIMIT 20", args: [orgId] }),
+    ]);
+    const org = orgRes.rows[0] || {};
+    const due = computeDueAlerts(subs.rows, org.alert_days || "30,14,7,1");
+    res.json({
+      alert_email: org.alert_email || "",
+      alert_webhook_url: org.alert_webhook_url || "",
+      alert_days: org.alert_days || "30,14,7,1",
+      due,
+      logs: logs.rows,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ code: "SERVER_ERROR", message: "Unable to load renewal alerts" });
+  }
+});
+
+app.post("/api/alerts/dispatch", requireRole("Admin", "Finance"), async (req, res) => {
+  try {
+    const orgId = req.user.organization_id;
+    const db = getClient();
+    const [orgRes, subs] = await Promise.all([
+      db.execute({ sql: "SELECT name, currency_symbol, alert_email, alert_webhook_url, alert_days FROM organizations WHERE id = ?", args: [orgId] }),
+      db.execute({ sql: "SELECT * FROM subscriptions WHERE organization_id = ?", args: [orgId] }),
+    ]);
+    const org = orgRes.rows[0] || {};
+    const due = computeDueAlerts(subs.rows, org.alert_days || "30,14,7,1");
+    if (!due.length) {
+      return res.json({ dispatched: 0, delivery_status: "none", message: "No renewal alerts due in your configured windows" });
+    }
+
+    let webhookStatus = "logged";
+    const webhookUrl = String(org.alert_webhook_url || "").trim();
+    if (webhookUrl) {
+      try {
+        const text = `SubShield renewal alerts for ${org.name}:\n` + due.map((a) => `• ${a.message} — ${org.currency_symbol || "$"}${a.amount_due.toFixed(2)}`).join("\n");
+        const resp = await fetch(webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, workspace: org.name, alerts: due }),
+        });
+        webhookStatus = resp.ok ? "sent_webhook" : "webhook_failed";
+      } catch {
+        webhookStatus = "webhook_failed";
+      }
+    }
+
+    const channel = webhookUrl ? "webhook" : org.alert_email ? "email_queued" : "in_app_log";
+    for (const a of due) {
+      await db.execute({
+        sql: "INSERT INTO alert_logs (organization_id, subscription_id, subscription_name, channel, window_days, message, delivery_status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        args: [orgId, a.subscription_id, a.subscription_name, channel, a.window_days, a.message, webhookStatus],
+      });
+    }
+
+    res.status(201).json({
+      dispatched: due.length,
+      channel,
+      delivery_status: webhookStatus,
+      message:
+        webhookStatus === "sent_webhook"
+          ? `Sent ${due.length} renewal alert${due.length === 1 ? "" : "s"} to webhook`
+          : `Logged ${due.length} renewal alert${due.length === 1 ? "" : "s"} (${channel === "email_queued" ? "email queued" : "configure webhook for live push"})`,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ code: "SERVER_ERROR", message: "Could not dispatch renewal alerts" });
+  }
+});
+
+app.post("/api/snapshots/capture", requireRole("Admin", "Finance"), async (req, res) => {
+  try {
+    const orgId = req.user.organization_id;
+    const db = getClient();
+    const month = new Date().toISOString().slice(0, 7);
+    const [subs, seats, savings] = await Promise.all([
+      db.execute({ sql: "SELECT * FROM subscriptions WHERE organization_id = ?", args: [orgId] }),
+      db.execute({ sql: "SELECT * FROM seat_assignments WHERE organization_id = ?", args: [orgId] }),
+      db.execute({ sql: "SELECT COALESCE(SUM(monthly_amount), 0) AS total FROM savings_events WHERE organization_id = ?", args: [orgId] }),
+    ]);
+    const burn = Number(subs.rows.reduce((sum, s) => sum + monthlyCost(s), 0).toFixed(2));
+    const waste = Number(seats.rows.filter((s) => Number(s.is_active) === 0).reduce((sum, s) => sum + Number(s.cost_per_seat), 0).toFixed(2));
+    const saved = Number(Number(savings.rows[0]?.total || 0).toFixed(2));
+
+    await db.execute({
+      sql: `INSERT INTO spend_snapshots (organization_id, month, monthly_burn, wasted_seat_cost, savings_reclaimed, software_count)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(organization_id, month) DO UPDATE SET
+              monthly_burn = excluded.monthly_burn,
+              wasted_seat_cost = excluded.wasted_seat_cost,
+              savings_reclaimed = excluded.savings_reclaimed,
+              software_count = excluded.software_count,
+              created_at = CURRENT_TIMESTAMP`,
+      args: [orgId, month, burn, waste, saved, subs.rows.length],
+    });
+    res.status(201).json({ month, monthly_burn: burn, wasted_seat_cost: waste, savings_reclaimed: saved, message: `Captured snapshot for ${month}` });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ code: "SERVER_ERROR", message: "Could not capture spend snapshot" });
   }
 });
 
@@ -735,7 +865,7 @@ app.get("/api/insights", async (req, res) => {
   try {
     const orgId = req.user.organization_id;
     const db = getClient();
-    const [orgRes, subs, seats, savings] = await Promise.all([
+    const [orgRes, subs, seats, savings, snapshots] = await Promise.all([
       db.execute({ sql: "SELECT * FROM organizations WHERE id = ?", args: [orgId] }),
       db.execute({ sql: "SELECT * FROM subscriptions WHERE organization_id = ?", args: [orgId] }),
       db.execute({
@@ -747,6 +877,10 @@ app.get("/api/insights", async (req, res) => {
       }),
       db.execute({
         sql: "SELECT id, event_type, label, monthly_amount, created_at FROM savings_events WHERE organization_id = ? ORDER BY created_at DESC, id DESC LIMIT 20",
+        args: [orgId],
+      }),
+      db.execute({
+        sql: "SELECT month, monthly_burn, wasted_seat_cost, savings_reclaimed, software_count FROM spend_snapshots WHERE organization_id = ? ORDER BY month ASC LIMIT 12",
         args: [orgId],
       }),
     ]);
@@ -783,6 +917,8 @@ app.get("/api/insights", async (req, res) => {
 
     const totalSavedMonthly = savings.rows.reduce((sum, r) => sum + Number(r.monthly_amount || 0), 0);
     const budget = Number(orgRes.rows[0]?.monthly_budget || 0);
+    const spendHistory = snapshots.rows;
+    const momChangePct = computeMomChange(spendHistory);
 
     res.json({
       total: Number(total.toFixed(2)),
@@ -793,6 +929,8 @@ app.get("/api/insights", async (req, res) => {
       totalSavedMonthly: Number(totalSavedMonthly.toFixed(2)),
       totalSavedAnnual: Number((totalSavedMonthly * 12).toFixed(2)),
       savingsLedger: savings.rows,
+      spendHistory,
+      momChangePct,
     });
   } catch (err) {
     console.error(err);

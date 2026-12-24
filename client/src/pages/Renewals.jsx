@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, ExternalLink } from "lucide-react";
+import { AlertCircle, Bell, ExternalLink, Send } from "lucide-react";
 import { money } from "../lib/money";
 
 const FILTERS = [
@@ -9,7 +9,7 @@ const FILTERS = [
   { id: "30", label: "≤ 30 days" },
 ];
 
-export default function Renewals({ items, currency, onToggleCancel }) {
+export default function Renewals({ items, alerts, currency, onToggleCancel, onDispatchAlerts }) {
   const [windowDays, setWindowDays] = useState("all");
 
   const filtered = items.filter((s) => {
@@ -17,11 +17,13 @@ export default function Renewals({ items, currency, onToggleCancel }) {
     return s.daysUntilRenewal >= 0 && s.daysUntilRenewal <= Number(windowDays);
   });
 
+  const dueCount = alerts?.due?.length || 0;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Renewal Calendar</h1>
+          <h1 className="text-2xl font-semibold">Renewal Calendar & Alerts</h1>
           <p className="text-sm text-slate-500 mt-1">Catch renewals and notice-period cutoffs before cards get charged.</p>
         </div>
         <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-medium">
@@ -35,6 +37,45 @@ export default function Renewals({ items, currency, onToggleCancel }) {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-card border border-slate-100 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold flex items-center gap-2">
+              <Bell size={16} className="text-emerald-600" />
+              Renewal Alerts Center
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Active windows: <span className="font-mono">{alerts?.alert_days || "30,14,7,1"}</span> days ·{" "}
+              {dueCount} alert{dueCount === 1 ? "" : "s"} due now
+              {alerts?.alert_webhook_url ? " · Webhook connected" : alerts?.alert_email ? ` · Email: ${alerts.alert_email}` : " · Configure webhook/email in Insights"}
+            </p>
+          </div>
+          <button
+            onClick={onDispatchAlerts}
+            disabled={!dueCount}
+            className="touch-target inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-medium px-4 rounded-xl"
+          >
+            <Send size={14} /> Send / log {dueCount} alert{dueCount === 1 ? "" : "s"}
+          </button>
+        </div>
+
+        {(alerts?.logs || []).length > 0 && (
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">Recent alert history</p>
+            <ul className="divide-y divide-slate-100 text-xs">
+              {alerts.logs.slice(0, 5).map((log) => (
+                <li key={log.id} className="py-1.5 flex items-center justify-between gap-2">
+                  <span className="text-slate-700">{log.message}</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 whitespace-nowrap">
+                    {log.channel} · {log.delivery_status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="space-y-3">

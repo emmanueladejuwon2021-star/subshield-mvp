@@ -85,6 +85,9 @@ function localHandle(path, options = {}) {
   if (path === "/api/insights") return localApi.insights();
   if (path === "/api/settings" && method === "GET") return localApi.settings();
   if (path === "/api/settings" && method === "PUT") return localApi.saveSettings(body);
+  if (path === "/api/alerts/preview" && method === "GET") return localApi.alertsPreview();
+  if (path === "/api/alerts/dispatch" && method === "POST") return localApi.dispatchAlerts();
+  if (path === "/api/snapshots/capture" && method === "POST") return localApi.captureSnapshot();
   if (path === "/api/team" && method === "GET") return localApi.team();
   if (path === "/api/team/invite" && method === "POST") return localApi.inviteMember(body);
   throw new Error("Unable to load data—please try again");
@@ -124,6 +127,9 @@ export const api = {
   insights: () => Promise.resolve(request("/api/insights")),
   settings: () => Promise.resolve(request("/api/settings")),
   saveSettings: (body) => Promise.resolve(request("/api/settings", { method: "PUT", body: JSON.stringify(body) })),
+  alertsPreview: () => Promise.resolve(request("/api/alerts/preview")),
+  dispatchAlerts: () => Promise.resolve(request("/api/alerts/dispatch", { method: "POST" })),
+  captureSnapshot: () => Promise.resolve(request("/api/snapshots/capture", { method: "POST" })),
   team: () => Promise.resolve(request("/api/team")),
   inviteMember: (body) => Promise.resolve(request("/api/team/invite", { method: "POST", body: JSON.stringify(body) })),
   async downloadReportCsv() {

@@ -65,3 +65,28 @@ test("validators catch bad subscription and registration payloads", () => {
   assert.equal(validateSubscription({ name: "Slack", category: "Operations", cost: 64, billing_cycle: "Monthly", renewal_date: "2027-01-15", total_seats: 8 }).ok, true);
   assert.equal(validateRegister({ name: "A", email: "bad", password: "123", company_name: "" }).ok, false);
 });
+
+test("computeDueAlerts and computeMomChange calculate accurately", () => {
+  const { parseAlertDays, computeDueAlerts, computeMomChange } = require("../api/core");
+  assert.deepEqual(parseAlertDays("7, 30, 1, 7, 14"), [30, 14, 7, 1]);
+  const now = new Date("2026-12-24T00:00:00Z");
+  const due = computeDueAlerts(
+    [
+      { id: 1, name: "Slack", category: "Ops", billing_cycle: "Monthly", cost: 64, renewal_date: "2026-12-26", canceling: 0, notice_days: 0 },
+      { id: 2, name: "OldTool", category: "Ops", billing_cycle: "Monthly", cost: 20, renewal_date: "2026-12-25", canceling: 1, notice_days: 0 },
+      { id: 3, name: "Figma", category: "Design", billing_cycle: "Annual", cost: 180, renewal_date: "2027-01-03", canceling: 0, notice_days: 15 },
+    ],
+    "30,14,7,1",
+    now
+  );
+  assert.equal(due.length, 2);
+  assert.equal(due[0].subscription_name, "Slack");
+  assert.equal(due[1].notice_risk, true);
+  assert.equal(
+    computeMomChange([
+      { month: "2026-11", monthly_burn: 200 },
+      { month: "2026-12", monthly_burn: 180 },
+    ]),
+    -10
+  );
+});
