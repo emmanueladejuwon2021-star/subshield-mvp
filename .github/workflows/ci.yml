@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install root dependencies
+        run: npm ci || npm install
+      - name: Run unit and API integration tests
+        run: npm test
+      - name: Install client dependencies and build
+        run: npm --prefix client ci || npm --prefix client install && npm --prefix client run build

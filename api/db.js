@@ -1,20 +1,62 @@
 const { createClient } = require("@libsql/client");
+const { hashPassword } = require("./auth");
+const { seatCost } = require("./core");
 
 let client;
+let currentUrl;
 
 function getClient() {
-  if (client) return client;
   const url = process.env.TURSO_DATABASE_URL || "file:api/local.db";
+  if (client && currentUrl === url) return client;
   const authToken = process.env.TURSO_AUTH_TOKEN;
   client = createClient(authToken ? { url, authToken } : { url });
+  currentUrl = url;
   return client;
+}
+
+function resetClient() {
+  client = null;
+  currentUrl = null;
+}
+
+async function addColumnIfMissing(db, table, column, definition) {
+  const info = await db.execute(`PRAGMA table_info(${table})`);
+  const exists = info.rows.some((r) => r.name === column);
+  if (!exists) {
+    await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 async function migrate() {
   const db = getClient();
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS organizations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      currency_symbol TEXT NOT NULL DEFAULT '$',
+      monthly_budget REAL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT CHECK(role IN ('Admin', 'Finance', 'Viewer')) NOT NULL DEFAULT 'Admin',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    )
+  `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS subscriptions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL DEFAULT 1,
       name TEXT NOT NULL,
       category TEXT NOT NULL,
       cost REAL NOT NULL,
@@ -22,72 +64,125 @@ async function migrate() {
       renewal_date TEXT NOT NULL,
       total_seats INTEGER DEFAULT 1,
       canceling INTEGER DEFAULT 0,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      owner_email TEXT DEFAULT '',
+      cancel_url TEXT DEFAULT '',
+      notice_days INTEGER DEFAULT 0,
+      notes TEXT DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
     )
   `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS employees (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL DEFAULT 1,
       full_name TEXT NOT NULL,
+      email TEXT DEFAULT '',
       department TEXT NOT NULL,
-      status TEXT CHECK(status IN ('Active', 'Departed')) DEFAULT 'Active'
+      status TEXT CHECK(status IN ('Active', 'Departed')) DEFAULT 'Active',
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
     )
   `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS seat_assignments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL DEFAULT 1,
       subscription_id INTEGER NOT NULL,
       employee_id INTEGER NOT NULL,
       cost_per_seat REAL NOT NULL,
       is_active INTEGER DEFAULT 1,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
       FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE,
       FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )
   `);
+
   await db.execute(`
-    CREATE TABLE IF NOT EXISTS company_settings (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      company_name TEXT NOT NULL DEFAULT 'My Company',
-      currency_symbol TEXT DEFAULT '$'
+    CREATE TABLE IF NOT EXISTS offboarding_tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL,
+      employee_id INTEGER NOT NULL,
+      subscription_id INTEGER NOT NULL,
+      monthly_amount REAL NOT NULL DEFAULT 0,
+      status TEXT CHECK(status IN ('Pending', 'Revoked')) NOT NULL DEFAULT 'Pending',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      revoked_at DATETIME,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE,
+      FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE
     )
   `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS savings_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      organization_id INTEGER NOT NULL,
+      event_type TEXT NOT NULL,
+      label TEXT NOT NULL,
+      monthly_amount REAL NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Safe upgrade path for pre-MVP databases
+  await addColumnIfMissing(db, "subscriptions", "organization_id", "INTEGER NOT NULL DEFAULT 1");
+  await addColumnIfMissing(db, "subscriptions", "owner_email", "TEXT DEFAULT ''");
+  await addColumnIfMissing(db, "subscriptions", "cancel_url", "TEXT DEFAULT ''");
+  await addColumnIfMissing(db, "subscriptions", "notice_days", "INTEGER DEFAULT 0");
+  await addColumnIfMissing(db, "subscriptions", "notes", "TEXT DEFAULT ''");
+  await addColumnIfMissing(db, "employees", "organization_id", "INTEGER NOT NULL DEFAULT 1");
+  await addColumnIfMissing(db, "employees", "email", "TEXT DEFAULT ''");
+  await addColumnIfMissing(db, "seat_assignments", "organization_id", "INTEGER NOT NULL DEFAULT 1");
 }
 
 async function seedIfEmpty() {
   const db = getClient();
-  const count = await db.execute("SELECT COUNT(*) AS n FROM subscriptions");
-  if (Number(count.rows[0].n) > 0) return;
+  const orgCount = await db.execute("SELECT COUNT(*) AS n FROM organizations");
+  if (Number(orgCount.rows[0].n) > 0) return;
 
-  await db.execute(
-    "INSERT INTO company_settings (id, company_name, currency_symbol) VALUES (1, 'Northstar Studio', '$')"
-  );
+  const orgRes = await db.execute({
+    sql: "INSERT INTO organizations (name, currency_symbol, monthly_budget) VALUES (?, ?, ?)",
+    args: ["Northstar Studio", "$", 350],
+  });
+  const orgId = Number(orgRes.lastInsertRowid);
 
-  await db.execute(`
-    INSERT INTO subscriptions (name, category, cost, billing_cycle, renewal_date, total_seats, canceling)
-    VALUES
-      ('Slack', 'Operations', 64.00, 'Monthly', date('now', '+4 days'), 8, 0),
-      ('Figma', 'Design', 180.00, 'Annual', date('now', '+18 days'), 5, 0),
-      ('Google Workspace', 'Operations', 72.00, 'Monthly', date('now', '+2 days'), 6, 0)
-  `);
+  await db.execute({
+    sql: "INSERT INTO users (organization_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)",
+    args: [orgId, "Ada Okonkwo", "demo@northstar.studio", hashPassword("subshield123"), "Admin"],
+  });
 
-  await db.execute(`
-    INSERT INTO employees (full_name, department, status)
-    VALUES
-      ('Ada Okonkwo', 'Engineering', 'Active'),
-      ('James Mensah', 'Design', 'Active'),
-      ('Priya Shah', 'Marketing', 'Active'),
-      ('Chinedu Bello', 'Operations', 'Departed')
-  `);
+  await db.execute({
+    sql: `
+      INSERT INTO subscriptions (organization_id, name, category, cost, billing_cycle, renewal_date, total_seats, canceling, owner_email, cancel_url, notice_days, notes)
+      VALUES
+        (?, 'Slack', 'Operations', 64.00, 'Monthly', date('now', '+4 days'), 8, 0, 'ada@northstar.studio', 'https://slack.com/account/settings', 0, 'Core team chat'),
+        (?, 'Figma', 'Design', 180.00, 'Annual', date('now', '+18 days'), 5, 0, 'james@northstar.studio', 'https://www.figma.com/billing', 7, 'Product design org'),
+        (?, 'Google Workspace', 'Operations', 72.00, 'Monthly', date('now', '+2 days'), 6, 0, 'ada@northstar.studio', 'https://admin.google.com', 0, 'Email & Drive'),
+        (?, 'GitHub Team', 'Engineering', 48.00, 'Monthly', date('now', '+12 days'), 12, 0, 'ada@northstar.studio', 'https://github.com/settings/billing', 0, 'Source control & CI'),
+        (?, 'HubSpot Starter', 'Marketing', 90.00, 'Monthly', date('now', '+26 days'), 3, 0, 'priya@northstar.studio', 'https://app.hubspot.com/billing', 14, 'CRM & email sequences')
+    `,
+    args: [orgId, orgId, orgId, orgId, orgId],
+  });
 
-  const subs = await db.execute("SELECT id, name, cost, billing_cycle, total_seats FROM subscriptions");
-  const emps = await db.execute("SELECT id, full_name, status FROM employees");
+  await db.execute({
+    sql: `
+      INSERT INTO employees (organization_id, full_name, email, department, status)
+      VALUES
+        (?, 'Ada Okonkwo', 'ada@northstar.studio', 'Engineering', 'Active'),
+        (?, 'James Mensah', 'james@northstar.studio', 'Design', 'Active'),
+        (?, 'Priya Shah', 'priya@northstar.studio', 'Marketing', 'Active'),
+        (?, 'Chinedu Bello', 'chinedu@northstar.studio', 'Operations', 'Departed')
+    `,
+    args: [orgId, orgId, orgId, orgId],
+  });
+
+  const subs = await db.execute({ sql: "SELECT id, name, cost, billing_cycle, total_seats FROM subscriptions WHERE organization_id = ?", args: [orgId] });
+  const emps = await db.execute({ sql: "SELECT id, full_name, status FROM employees WHERE organization_id = ?", args: [orgId] });
   const subByName = Object.fromEntries(subs.rows.map((s) => [s.name, s]));
   const empByName = Object.fromEntries(emps.rows.map((e) => [e.full_name, e]));
-
-  const monthlySeat = (sub) => {
-    const monthly = sub.billing_cycle === "Annual" ? Number(sub.cost) / 12 : Number(sub.cost);
-    return Number((monthly / Math.max(1, Number(sub.total_seats))).toFixed(2));
-  };
 
   const assignments = [
     ["Slack", "Ada Okonkwo", 1],
@@ -101,16 +196,31 @@ async function seedIfEmpty() {
     ["Google Workspace", "James Mensah", 1],
     ["Google Workspace", "Priya Shah", 1],
     ["Google Workspace", "Chinedu Bello", 0],
+    ["GitHub Team", "Ada Okonkwo", 1],
+    ["GitHub Team", "James Mensah", 1],
+    ["HubSpot Starter", "Priya Shah", 1],
   ];
 
   for (const [tool, person, active] of assignments) {
     const sub = subByName[tool];
     const emp = empByName[person];
+    const perSeat = seatCost(sub);
     await db.execute({
-      sql: "INSERT INTO seat_assignments (subscription_id, employee_id, cost_per_seat, is_active) VALUES (?, ?, ?, ?)",
-      args: [sub.id, emp.id, monthlySeat(sub), active],
+      sql: "INSERT INTO seat_assignments (organization_id, subscription_id, employee_id, cost_per_seat, is_active) VALUES (?, ?, ?, ?, ?)",
+      args: [orgId, sub.id, emp.id, perSeat, active],
     });
+    if (emp.status === "Departed" && active === 0) {
+      await db.execute({
+        sql: "INSERT INTO offboarding_tasks (organization_id, employee_id, subscription_id, monthly_amount, status) VALUES (?, ?, ?, ?, 'Pending')",
+        args: [orgId, emp.id, sub.id, perSeat],
+      });
+    }
   }
+
+  await db.execute({
+    sql: "INSERT INTO savings_events (organization_id, event_type, label, monthly_amount) VALUES (?, 'seat_reclaimed', 'Reclaimed unused Adobe seat', 29.00)",
+    args: [orgId],
+  });
 }
 
 async function initDb() {
@@ -119,4 +229,4 @@ async function initDb() {
   return getClient();
 }
 
-module.exports = { getClient, initDb };
+module.exports = { getClient, initDb, resetClient };

@@ -1,14 +1,15 @@
 {
   "name": "subshield",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Team software subscription and seat cost optimizer",
+  "description": "Team software subscription, seat waste, and offboarding control tower",
   "scripts": {
     "dev": "concurrently \"npm run dev:api\" \"npm run dev:client\"",
     "dev:api": "node --watch api/index.js",
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client install && npm --prefix client run build",
-    "start": "node api/index.js"
+    "start": "node api/index.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",
